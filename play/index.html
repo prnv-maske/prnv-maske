@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snake on Pranav's contributions</title>
+<meta name="description" content="Play snake on Pranav Maske's GitHub contribution graph with the arrow keys or WASD.">
+<style>
+@font-face{font-family:Gloock;src:url(gloock.woff) format("woff");font-display:swap}
+@font-face{font-family:Newsreader;src:url(newsreader.woff) format("woff");font-display:swap}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:#0d1117;color:#f4ecf2;font:20px/1.45 Newsreader,Georgia,serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:24px;min-height:100dvh;overscroll-behavior:none}
+header,footer{width:min(1100px,100%);display:flex;flex-wrap:wrap;gap:6px 32px;align-items:baseline;justify-content:space-between}
+h1{font:400 clamp(34px,5vw,60px)/1.05 Gloock,Georgia,serif;margin:0;letter-spacing:-.012em}
+.score{font-variant-numeric:tabular-nums;color:#c3b2c8}.score b{color:#f9bd97;font-weight:400;font-size:1.5em}
+#board{position:relative;touch-action:none;line-height:0}
+canvas{display:block;outline:none}
+#say{position:absolute;top:0;bottom:0;left:50%;width:max(100%,min(340px,100vw - 32px));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;line-height:1.35;background:#0d1117d9;padding:12px}
+#say[hidden]{display:none}
+#say strong{font:400 clamp(28px,4vw,42px)/1.1 Gloock,Georgia,serif}
+button{font:inherit;color:#2f1f42;background:#f9bd97;border:0;border-radius:4px;padding:8px 22px;cursor:pointer}
+button:hover{background:#ffd3b5}button:focus-visible,a:focus-visible{outline:2px solid #00d4ff;outline-offset:3px}
+a{color:#f9bd97;text-underline-offset:.2em}
+footer{color:#c3b2c8;font-size:18px}
+.touch{display:none}@media(pointer:coarse){.keys{display:none}.touch{display:inline}}
+</style>
+</head>
+<body>
+<header><h1>Eat my commits</h1><div class="score" aria-live="off"><b id="n">0</b> of <span id="of">0</span> squares, best <span id="best">0</span></div></header>
+<div id="board"><canvas id="c" tabindex="0" aria-label="Snake game board"></canvas>
+<div id="say"><strong id="t">Ready?</strong><span id="d"></span><button id="go">Play</button></div></div>
+<footer><span class="keys">Arrow keys or WASD to steer. Space to pause.</span><span class="touch">Swipe to steer. Tap to pause.</span><a href="https://github.com/prnv-maske">Back to my profile</a></footer>
+<script>
+"use strict";
+const LIVE="https://raw.githubusercontent.com/prnv-maske/prnv-maske/output/github-contribution-grid-snake-dark.svg";
+// the graph as it was when this page was made; used if the live one can't be reached
+const SAVED="00000000000000000000000000000000000000000000000000000000000000000000000000001100000000000000000000000000000000000000000000000000000000000000000000000000000000110000000101110000000000000001000010011211221011221223333332222332233322222223222222222222212440021222032120222223324121112213344333120221321243332331001010201131102031211021211104222231224343141111000124142200000";
+const COLOURS=["#161b22","#3b1f6e","#5b2bb5","#7f00ff","#00d4ff"],SNAKE="#a78bfa";
+const WEEKS=53,DAYS=7,EDGE=2,W=WEEKS+EDGE*2,H=DAYS+EDGE*2; // a free lane runs around the graph
+const $=i=>document.getElementById(i),cv=$("c"),ctx=cv.getContext("2d");
+let level=[...SAVED].map(Number),food,total,eaten,snake,dir,turns,grow,state="ready",timer,tall,size,best=0;
+try{best=+localStorage.getItem("snake-best")||0}catch{}
+
+function read(svg){
+  const lv={},out=Array(WEEKS*DAYS).fill(-1);
+  for(const m of svg.matchAll(/\.c\.(c\w+)\{fill:var\(--c(\d)\)/g))lv[m[1]]=+m[2];
+  for(const m of svg.matchAll(/<rect class="c(?: (c\w+))?" x="(\d+)" y="(\d+)"/g)){
+    const w=(m[2]-2)/16,d=(m[3]-2)/16;if(w<WEEKS&&d<DAYS)out[w*DAYS+d]=m[1]?lv[m[1]]||0:0}
+  return out.some(v=>v>0)?out:null}
+
+function reset(){
+  food=new Map();total=eaten=grow=0;
+  level.forEach((v,i)=>{if(v>0){food.set((i/DAYS|0)+EDGE+","+(i%DAYS+EDGE),v);total++}});
+  snake=[3,2,1,0].map(x=>({x,y:0}));dir={x:1,y:0};turns=[];score()}
+function score(){$("n").textContent=eaten;$("of").textContent=total;$("best").textContent=best}
+
+function fit(){
+  tall=innerWidth<700&&innerHeight>innerWidth;
+  const cols=tall?H:W,rows=tall?W:H,room=innerHeight-(tall?190:260);
+  size=Math.max(6,Math.floor(Math.min((Math.min(1100,innerWidth-32))/cols,room/rows)));
+  const r=devicePixelRatio||1;cv.width=cols*size*r;cv.height=rows*size*r;cv.style.width=cols*size+"px";cv.style.height=rows*size+"px";
+  ctx.setTransform(r,0,0,r,0,0);draw()}
+function cell(x,y,colour,inset){
+  if(tall)[x,y]=[y,x];
+  const g=size*inset;ctx.fillStyle=colour;ctx.beginPath();ctx.roundRect(x*size+g,y*size+g,size-g*2,size-g*2,size*.16);ctx.fill()}
+function draw(){
+  if(!snake)return;ctx.clearRect(0,0,cv.width,cv.height);
+  level.forEach((v,i)=>{if(v<0)return;const x=(i/DAYS|0)+EDGE,y=i%DAYS+EDGE;cell(x,y,COLOURS[food.get(x+","+y)||0],.125)});
+  snake.forEach((s,i)=>cell(s.x,s.y,i?SNAKE:"#d9ccff",i?.1+.1*i/snake.length:.03))}
+
+function steer(x,y){
+  if(tall)[x,y]=[y,x];
+  const last=turns[turns.length-1]||dir;
+  if(x===-last.x&&y===-last.y||x===last.x&&y===last.y)return;
+  if(turns.length<3)turns.push({x,y})}
+function step(){
+  dir=turns.shift()||dir;
+  const h={x:(snake[0].x+dir.x+W)%W,y:(snake[0].y+dir.y+H)%H},key=h.x+","+h.y;
+  const ate=food.delete(key);
+  if(ate){eaten++;if(eaten%3===0)grow++}
+  if(grow)grow--;else snake.pop();
+  if(snake.some(s=>s.x===h.x&&s.y===h.y))return over(false);
+  snake.unshift(h);
+  if(eaten>best){best=eaten;try{localStorage.setItem("snake-best",best)}catch{}}
+  score();draw();
+  if(!food.size)return over(true);
+  timer=setTimeout(step,Math.max(58,120-eaten*.4))}
+function say(t,d,b){$("t").textContent=t;$("d").textContent=d;$("go").textContent=b;$("say").hidden=false}
+function play(){if(state==="over"||state==="ready")reset();state="on";$("say").hidden=true;cv.focus({preventScroll:true});clearTimeout(timer);draw();timer=setTimeout(step,120)}
+function pause(){if(state!=="on")return;clearTimeout(timer);state="paused";say("Paused",`${eaten} eaten so far.`,"Keep going")}
+function over(won){clearTimeout(timer);state="over";draw();
+  won?say("You ate them all","Every single commit. I'd better write some more.","Play again"):say("You bit yourself",`${eaten} of ${total} squares eaten.`,"Play again")}
+
+const KEYS={ArrowUp:[0,-1],KeyW:[0,-1],ArrowDown:[0,1],KeyS:[0,1],ArrowLeft:[-1,0],KeyA:[-1,0],ArrowRight:[1,0],KeyD:[1,0]};
+addEventListener("keydown",e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const k=KEYS[e.code];
+  if(k){e.preventDefault();if(state!=="on")play();steer(...k)}
+  else if(e.code==="Space"&&e.target.id!=="go"){e.preventDefault();state==="on"?pause():play()}
+  else if(e.code==="Escape"||e.code==="KeyP")pause()});
+$("go").onclick=play;
+let from=null;const b=$("board");
+b.addEventListener("pointerdown",e=>{from=state==="on"?[e.clientX,e.clientY,0]:null});
+addEventListener("pointermove",e=>{if(!from)return;const x=e.clientX-from[0],y=e.clientY-from[1];
+  if(Math.max(Math.abs(x),Math.abs(y))<22)return;Math.abs(x)>Math.abs(y)?steer(Math.sign(x),0):steer(0,Math.sign(y));from=[e.clientX,e.clientY,1]});
+addEventListener("pointerup",()=>{if(from&&!from[2])pause();from=null});addEventListener("pointercancel",()=>from=null);
+document.addEventListener("visibilitychange",()=>document.hidden&&pause());addEventListener("blur",pause);addEventListener("resize",fit);
+
+reset();fit();say("Eat every square","These are my real GitHub contributions.","Play");
+fetch(LIVE).then(r=>r.ok?r.text():"").then(t=>{const l=read(t);if(l&&state==="ready"){level=l;reset();draw()}}).catch(()=>{});
+</script>
+</body>
+</html>
